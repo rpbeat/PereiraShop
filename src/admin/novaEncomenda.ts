@@ -1,9 +1,11 @@
-import { collection, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { uploadImage } from '../lib/storage';
 import { SIZES_ADULT, SIZES_KIDS, STATUSES, STATUS_LABELS, type Customer, type Order, type OrderItem, type OrderStatus, type Patch, type Product } from '../lib/types';
-import { esc, ocupado, orderCode, toast } from '../lib/ui';
+import { esc, fmtDate, ocupado, orderCode, toast } from '../lib/ui';
 import { itemMessage } from '../lib/whatsapp';
+import { calcularTotal, fmtEur, precoSugerido, temPreco } from '../lib/precos';
+import { precosBase } from './calculadora';
 import { obterContas, type Conta } from './contas';
 import { emailEstadoEncomenda, vigiarEnvio } from './emails';
 
@@ -17,6 +19,7 @@ export interface NovaEncomendaCtx {
   app: HTMLElement;
   products: () => Product[];
   patches: () => Patch[];
+  orders: () => Order[];
   /** Depois de gravar: abre a lista de encomendas a mostrar esta. */
   aposGravar: (codigo: string) => void;
 }
@@ -58,23 +61,54 @@ let pesquisa = '';
 let escolhido: Product | null = null;
 let contas: readonly Conta[] = [];
 let aGravar = false;
+/** Encomenda já existente a que se estão a juntar artigos ("reabrir"); null = encomenda nova. */
+let alvo: Order | null = null;
+
+/** Estado sugerido depois de juntar artigos: se já tinha ido toda ao fornecedor, volta a "Paga" (entra na fila). */
+function estadoAoReabrir(o: Order): OrderStatus {
+  if (o.status === 'encomendada') return 'paga';
+  if (o.status === 'enviada' || o.status === 'entregue' || o.status === 'cancelada') return 'pendente';
+  return o.status;
+}
 
 const norm = (t: string): string => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const TODOS_TAMANHOS = [...SIZES_ADULT, ...SIZES_KIDS];
 
-export function renderNovaEncomenda(ctx: NovaEncomendaCtx): void {
+export function renderNovaEncomenda(ctx: NovaEncomendaCtx, reabrirId = ''): void {
   const { app } = ctx;
+  if (reabrirId) {
+    const o = ctx.orders().find((x) => x.id === reabrirId);
+    if (!o) {
+      app.innerHTML = `<p class="empty">Encomenda não encontrada (ainda a carregar?). <a href="#/encomendas">Voltar às encomendas</a></p>`;
+      return;
+    }
+    if (alvo?.id !== o.id) {
+      limparRascunho();
+      r.status = estadoAoReabrir(o);
+      r.notes = o.notes;
+      r.enviarEmail = !!o.email;
+    }
+    alvo = o;
+  } else if (alvo) {
+    limparRascunho();
+    alvo = null;
+  }
+  const a = alvo;
   app.innerHTML = `
     <section class="nova-enc">
       <div class="toolbar">
-        <h1>Nova encomenda</h1>
+        <h1>${a ? `Adicionar artigos à encomenda #${orderCode(a.id)}` : 'Nova encomenda'}</h1>
         <a class="btn ghost small" href="#/encomendas">Voltar às encomendas</a>
       </div>
-      <p class="muted">Para pedidos que chegam por mensagem ou ao vivo. Fica junto com as encomendas da loja: fila do fornecedor, preço, estados e confirmação funcionam igual.</p>
+      <p class="muted">${
+        a
+          ? 'Os artigos novos juntam-se aos que a encomenda já tem e entram na fila do fornecedor. Os que já lá estão não mudam (para os corrigir, usa "Editar" no cartão da encomenda).'
+          : 'Para pedidos que chegam por mensagem ou ao vivo. Fica junto com as encomendas da loja: fila do fornecedor, preço, estados e confirmação funcionam igual.'
+      }</p>
 
       <div class="ne-grid">
         <div class="ne-col">
-          <div class="card ne-bloco">
+          ${a ? clienteFixoHtml(a) : `<div class="card ne-bloco">
             <h2>Cliente</h2>
             <label>Procurar conta existente
               <input id="neConta" type="search" placeholder="Nome, email ou telefone…" autocomplete="off">
@@ -89,27 +123,44 @@ export function renderNovaEncomenda(ctx: NovaEncomendaCtx): void {
               <label>Código postal<input name="postalCode" value="${esc(r.customer.postalCode)}" autocomplete="off"></label>
               <label>Localidade<input name="city" value="${esc(r.customer.city)}" autocomplete="off"></label>
             </div>
-          </div>
+          </div>`}
 
           <div class="card ne-bloco">
             <h2>Pedido</h2>
-            <div class="ne-origens">
+            ${a ? '' : `<div class="ne-origens">
               <span class="muted small">Chegou por</span>
               ${ORIGENS.map((o) => `<button type="button" class="chip ${r.origem === o ? 'on' : ''}" data-origem="${o}">${o}</button>`).join('')}
-            </div>
+            </div>`}
             <div class="ne-campos">
-              <label>Estado inicial
+              <label>${a ? `Estado depois de gravar <span class="muted small">(agora: ${STATUS_LABELS[a.status]})</span>` : 'Estado inicial'}
                 <select name="status">${STATUSES.map((s) => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${STATUS_LABELS[s]}</option>`).join('')}</select>
               </label>
               <label class="largo">Notas da encomenda<textarea name="notes" rows="2" placeholder="Ex.: entregar no treino de quinta">${esc(r.notes)}</textarea></label>
             </div>
-            <label class="check"><input type="checkbox" name="enviarEmail" ${r.enviarEmail ? 'checked' : ''}> Enviar ao cliente o email "Recebemos a tua encomenda"</label>
+            <label class="check"><input type="checkbox" name="enviarEmail" ${r.enviarEmail ? 'checked' : ''} ${a && !a.email ? 'disabled' : ''}> ${
+              a ? `Avisar o cliente por email que a encomenda foi atualizada${a.email ? '' : ' (sem email)'}` : 'Enviar ao cliente o email "Recebemos a tua encomenda"'
+            }</label>
+            ${a && temPreco(a) ? `<p class="muted small">A encomenda já tem preço (${fmtEur(a.total!)}). Os artigos novos entram com o preço base e o total é atualizado; podes acertar depois na calculadora.</p>` : ''}
           </div>
         </div>
 
         <div class="ne-col">
+          ${
+            a
+              ? `<div class="card ne-bloco ne-existentes">
+            <h2>Já na encomenda <span class="count">${a.items.reduce((n, i) => n + i.qty, 0)}</span></h2>
+            ${a.items
+              .map(
+                (i) => `<div class="ne-exist">${i.imageUrl ? `<img src="${esc(i.imageUrl)}" alt="">` : '<span class="ph"></span>'}
+                  <span><b>${esc(i.title)}</b><span class="muted small">${esc(itemMessage(i).replace(/\n/g, ' · '))}</span></span>
+                  ${i.supplierSent ? '<span class="tag ok">Enviado ao fornecedor</span>' : ''}</div>`,
+              )
+              .join('')}
+          </div>`
+              : ''
+          }
           <div class="card ne-bloco">
-            <h2>Artigos <span class="count" id="neN"></span></h2>
+            <h2>${a ? 'Artigos a juntar' : 'Artigos'} <span class="count" id="neN"></span></h2>
             <div id="neItens"></div>
           </div>
 
@@ -127,12 +178,12 @@ export function renderNovaEncomenda(ctx: NovaEncomendaCtx): void {
       <div class="ne-barra">
         <span id="neResumo" class="muted"></span>
         <span class="sp"></span>
-        <button type="button" class="btn ghost" id="neLimpar">Limpar</button>
-        <button type="button" class="btn primary" id="neGravar">Criar encomenda</button>
+        <button type="button" class="btn ghost" id="neLimpar">${a ? 'Cancelar' : 'Limpar'}</button>
+        <button type="button" class="btn primary" id="neGravar">${a ? 'Juntar artigos à encomenda' : 'Criar encomenda'}</button>
       </div>
     </section>`;
 
-  ligarCliente(ctx);
+  if (!a) ligarCliente(ctx);
   ligarPedido();
   desenharItens();
   desenharAdicionar(ctx);
@@ -144,10 +195,15 @@ export function renderNovaEncomenda(ctx: NovaEncomendaCtx): void {
     }),
   );
   app.querySelector('#neLimpar')!.addEventListener('click', () => {
+    if (a) {
+      if (r.items.length && !confirm('Descartar os artigos que ias juntar?')) return;
+      limparRascunho();
+      alvo = null;
+      location.hash = '#/encomendas';
+      return;
+    }
     if ((r.items.length || r.customer.name) && !confirm('Limpar esta encomenda (cliente e artigos)?')) return;
-    r.items.forEach((i) => i.previa && URL.revokeObjectURL(i.previa));
-    r = vazio();
-    escolhido = null;
+    limparRascunho();
     renderNovaEncomenda(ctx);
   });
   app.querySelector<HTMLButtonElement>('#neGravar')!.addEventListener('click', (e) => void gravar(ctx, e.currentTarget as HTMLButtonElement));
@@ -159,6 +215,27 @@ export function renderNovaEncomenda(ctx: NovaEncomendaCtx): void {
       desenharContaSel();
     })
     .catch(() => undefined);
+}
+
+function limparRascunho(): void {
+  r.items.forEach((i) => i.previa && URL.revokeObjectURL(i.previa));
+  r = vazio();
+  escolhido = null;
+  pesquisa = '';
+}
+
+function clienteFixoHtml(o: Order): string {
+  const c = o.customer;
+  const morada = [c.address, [c.postalCode, c.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return `<div class="card ne-bloco">
+    <h2>Cliente</h2>
+    <div class="ne-cliente-fixo">
+      <b>${esc(c.name || '(sem nome)')}</b>
+      <span class="muted small">${esc([c.phone, o.email].filter(Boolean).join(' · ') || 'sem contactos')}</span>
+      ${morada ? `<span class="muted small">${esc(morada)}</span>` : ''}
+      <span class="muted small">Encomenda de ${fmtDate(o.createdAt)}${o.origem ? ` · ${esc(o.origem)}` : ' · loja'} · ${STATUS_LABELS[o.status]}</span>
+    </div>
+  </div>`;
 }
 
 /* ---------- cliente ---------- */
@@ -279,7 +356,9 @@ function atualizarResumo(): void {
   const el = document.querySelector('#neResumo');
   if (!el) return;
   const n = r.items.reduce((s, i) => s + i.qty, 0);
-  el.textContent = `${r.customer.name.trim() || 'Sem cliente'} · ${n} ${n === 1 ? 'artigo' : 'artigos'}`;
+  el.textContent = alvo
+    ? `#${orderCode(alvo.id)} · ${alvo.customer.name} · +${n} ${n === 1 ? 'artigo' : 'artigos'}`
+    : `${r.customer.name.trim() || 'Sem cliente'} · ${n} ${n === 1 ? 'artigo' : 'artigos'}`;
 }
 
 /** Campos comuns de personalização (tamanho, nome, número, patches, quantidade, obs.). */
@@ -440,8 +519,65 @@ function desenharAdicionar(ctx: NovaEncomendaCtx): void {
 
 /* ---------- gravar ---------- */
 
+async function enviarFotos(orderId: string, lista: ItemRascunho[], desde: number): Promise<OrderItem[]> {
+  const out: OrderItem[] = [];
+  for (const [k, i] of lista.entries()) {
+    let imageUrl = i.imageUrl;
+    if (i.ficheiro) imageUrl = await uploadImage(`encomendas/${orderId}/${desde + k + 1}-${Date.now()}.jpg`, i.ficheiro);
+    const { ficheiro: _f, previa: _p, ...resto } = i;
+    out.push({ ...resto, imageUrl });
+  }
+  return out;
+}
+
+/** Junta os artigos novos a uma encomenda que já existe. */
+async function juntarArtigos(ctx: NovaEncomendaCtx, btn: HTMLButtonElement, base: Order): Promise<void> {
+  if (!r.items.length) return toast('Adiciona pelo menos um artigo para juntar.', 'err');
+  // versão mais recente da encomenda (pode ter mudado entretanto)
+  const o = ctx.orders().find((x) => x.id === base.id) ?? base;
+  aGravar = true;
+  await ocupado(btn, async () => {
+    try {
+      let novos = await enviarFotos(o.id, r.items, o.items.length);
+      const patch: Record<string, unknown> = { status: r.status, notes: r.notes.trim(), updatedAt: serverTimestamp() };
+      let items = [...o.items, ...novos];
+      let total: number | null = o.total;
+      if (temPreco(o)) {
+        // novos artigos com o preço base; o total acompanha
+        novos = novos.map((i) => ({ ...i, price: precoSugerido(i, precosBase()) }));
+        items = [...o.items, ...novos];
+        total = calcularTotal(
+          items.map((i) => (typeof i.price === 'number' ? i.price : precoSugerido(i, precosBase()))),
+          items.map((i) => i.qty),
+          o.extra,
+        );
+        patch.total = total;
+      }
+      patch.items = items;
+      await updateDoc(doc(db, 'orders', o.id), patch);
+      const n = novos.reduce((s, i) => s + i.qty, 0);
+      toast(`Encomenda #${orderCode(o.id)}: +${n} ${n === 1 ? 'artigo' : 'artigos'}${total != null && temPreco(o) ? ` · total ${fmtEur(total)}` : ''}.`);
+      if (r.enviarEmail && o.email) {
+        const atual: Order = { ...o, items, status: r.status, notes: r.notes.trim(), total };
+        emailEstadoEncomenda(atual, 'atualizada')
+          .then((id) => vigiarEnvio(id, o.email, 'Email "encomenda atualizada"'))
+          .catch(() => toast('Artigos juntados, mas não foi possível pedir o email ao cliente.', 'err'));
+      }
+      limparRascunho();
+      alvo = null;
+      ctx.aposGravar(orderCode(o.id));
+    } catch (err) {
+      console.error(err);
+      toast('Não foi possível juntar os artigos. Tenta outra vez.', 'err');
+    } finally {
+      aGravar = false;
+    }
+  });
+}
+
 async function gravar(ctx: NovaEncomendaCtx, btn: HTMLButtonElement): Promise<void> {
   if (aGravar) return;
+  if (alvo) return juntarArtigos(ctx, btn, alvo);
   if (!r.customer.name.trim()) {
     toast('Indica o nome do cliente.', 'err');
     ctx.app.querySelector<HTMLInputElement>('input[name="name"]')?.focus();
@@ -454,13 +590,7 @@ async function gravar(ctx: NovaEncomendaCtx, btn: HTMLButtonElement): Promise<vo
     try {
       const ref = doc(collection(db, 'orders'));
       // fotos dos artigos fora do catálogo
-      const items: OrderItem[] = [];
-      for (const [k, i] of r.items.entries()) {
-        let imageUrl = i.imageUrl;
-        if (i.ficheiro) imageUrl = await uploadImage(`encomendas/${ref.id}/${k + 1}-${Date.now()}.jpg`, i.ficheiro);
-        const { ficheiro: _f, previa: _p, ...resto } = i;
-        items.push({ ...resto, imageUrl });
-      }
+      const items = await enviarFotos(ref.id, r.items, 0);
       const customer: Customer = {
         name: r.customer.name.trim(),
         phone: r.customer.phone.trim(),
@@ -487,10 +617,7 @@ async function gravar(ctx: NovaEncomendaCtx, btn: HTMLButtonElement): Promise<vo
           .then((id) => vigiarEnvio(id, o.email, 'Email "encomenda recebida"'))
           .catch(() => toast('Encomenda criada, mas não foi possível pedir o email ao cliente.', 'err'));
       }
-      r.items.forEach((i) => i.previa && URL.revokeObjectURL(i.previa));
-      r = vazio();
-      escolhido = null;
-      pesquisa = '';
+      limparRascunho();
       ctx.aposGravar(codigo);
     } catch (err) {
       console.error(err);

@@ -59,7 +59,7 @@ export function emailContaAprovadaMsg(nome: string): MensagemEmail {
 
 /* ---------- encomendas ---------- */
 
-export type TipoEmailEncomenda = 'recebida' | OrderStatus;
+export type TipoEmailEncomenda = 'recebida' | 'atualizada' | OrderStatus;
 
 const TEXTOS: Record<TipoEmailEncomenda, { titulo: string; assunto: (c: string) => string; corpo: string; fim?: string }> = {
   recebida: {
@@ -67,6 +67,11 @@ const TEXTOS: Record<TipoEmailEncomenda, { titulo: string; assunto: (c: string) 
     assunto: (c) => `Recebemos a tua encomenda #${c}`,
     corpo: 'Recebemos a tua encomenda e já está em processamento. Vamos confirmar tudo com o fornecedor e falamos contigo com o total e os dados de pagamento.',
     fim: 'Obrigado, craque!',
+  },
+  atualizada: {
+    titulo: 'Encomenda atualizada',
+    assunto: (c) => `A tua encomenda #${c} foi atualizada`,
+    corpo: 'Juntámos mais artigos à tua encomenda, como combinado. Vê abaixo como ficou: se alguma coisa não estiver certa, responde a este email.',
   },
   pendente: {
     titulo: 'Encomenda em análise',

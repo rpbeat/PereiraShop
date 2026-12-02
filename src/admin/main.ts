@@ -118,6 +118,8 @@ onAuthStateChanged(auth, async (u) => {
       orders = snap.docs.map((d) => toOrder(d.id, d.data()));
       encomendasProntas = true;
       renderNav();
+      // aberto diretamente em "adicionar artigos" antes de as encomendas chegarem
+      if (location.hash.startsWith('#/encomendas/adicionar/') && !app.querySelector('.nova-enc')) route();
       if (view === 'encomendas') drawOrders();
       if (view === 'fila') renderQueue();
     },
@@ -230,17 +232,21 @@ function route(): void {
   window.scrollTo(0, 0);
   switch (view) {
     case 'encomendas':
-      if (arg === 'nova')
-        renderNovaEncomenda({
-          app,
-          products: () => products,
-          patches: () => patches,
-          aposGravar: (codigo) => {
-            orderSearch = codigo;
-            orderFilter = 'todas';
-            location.hash = '#/encomendas';
+      if (arg === 'nova' || arg === 'adicionar')
+        renderNovaEncomenda(
+          {
+            app,
+            products: () => products,
+            patches: () => patches,
+            orders: () => orders,
+            aposGravar: (codigo) => {
+              orderSearch = codigo;
+              orderFilter = 'todas';
+              location.hash = '#/encomendas';
+            },
           },
-        });
+          arg === 'adicionar' ? decodeURIComponent(location.hash.split('/')[3] ?? '') : '',
+        );
       else renderOrders();
       break;
     case 'fila':
@@ -522,6 +528,7 @@ function orderCard(o: Order): string {
       <div class="oitems">${o.items.map((i, idx) => itemBlock(o, i, idx)).join('')}</div>
       ${calculadoraHtml(o)}
       <footer class="order-foot">
+        <a class="btn ghost small" href="#/encomendas/adicionar/${o.id}" title="Reabrir a encomenda para juntar mais artigos">+ Adicionar artigos</a>
         <button class="btn ghost small" data-summary="${o.id}">Copiar resumo (texto)</button>
         ${PARTILHA ? `<button class="btn small" data-conf="partilhar" data-o="${o.id}">Partilhar confirmação…</button>` : ''}
         <button class="btn primary small" data-conf="copiar" data-o="${o.id}" title="Imagem com toda a encomenda para enviar ao cliente">Copiar confirmação (imagem)</button>

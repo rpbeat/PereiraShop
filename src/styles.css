@@ -625,3 +625,9 @@ select.a-carregar { opacity: 0.6; cursor: progress; }
   .ne-form .ne-campos { grid-template-columns: 1fr 1fr; }
 }
 .ne-bloco .oitem > .btn { align-self: start; }
+.ne-cliente-fixo { display: grid; gap: 3px; }
+.ne-existentes { gap: 8px; }
+.ne-exist { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ne-exist img, .ne-exist .ph { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; background: var(--cal); flex: none; }
+.ne-exist > span:not(.tag) { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.ne-exist .tag { margin-left: auto; white-space: nowrap; }
