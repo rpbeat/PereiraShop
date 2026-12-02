@@ -539,7 +539,45 @@ function orderCard(o: Order): string {
 /* ---------- edição de um artigo da encomenda ---------- */
 
 /** Artigo em edição (o rascunho fica em memória: a lista pode ser redesenhada por atualizações em tempo real). */
-let edicao: { key: string; v: OrderItem } | null = null;
+let edicao: {
+  key: string;
+  v: OrderItem;
+  /** Foto nova (modelo fora do catálogo), enviada ao guardar. */
+  ficheiro?: File;
+  previa?: string;
+  /** Painel "Trocar modelo" aberto, e o que se escreveu na procura. */
+  trocar?: boolean;
+  pesquisa?: string;
+} | null = null;
+
+const normTxt = (t: string): string => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Resultados da procura de outro modelo no catálogo (para trocar o artigo da encomenda). */
+function resultadosModelo(): string {
+  if (!edicao) return '';
+  const termos = normTxt(edicao.pesquisa ?? '').split(/\s+/).filter(Boolean);
+  if (!termos.length) return '<p class="muted small">Escreve o clube, a época ou o tipo (ex.: "benfica 26/27 alternativa").</p>';
+  const lista = products.filter((p) => {
+    const txt = normTxt(`${p.title} ${p.categoryPath.join(' ')} ${p.sourceTitle}`);
+    return termos.every((x) => txt.includes(x));
+  });
+  const atual = edicao.v.productId;
+  return lista.length
+    ? lista
+        .slice(0, 18)
+        .map(
+          (p) => `<button type="button" class="ne-prod ${p.id === atual ? 'on' : ''}" data-modelo-pid="${p.id}" title="${esc(p.title)}">
+            ${p.thumb || p.images[0] ? `<img src="${esc(p.thumb || p.images[0]!)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+            <span>${esc(p.title)}</span>${p.active ? '' : '<i>oculto</i>'}</button>`,
+        )
+        .join('') + (lista.length > 18 ? `<p class="muted small ne-mais">Mais ${lista.length - 18}: escreve mais palavras para afinar.</p>` : '')
+    : '<p class="muted small">Nada encontrado no catálogo. Podes carregar uma foto abaixo.</p>';
+}
+
+function fecharEdicao(): void {
+  if (edicao?.previa) URL.revokeObjectURL(edicao.previa);
+  edicao = null;
+}
 const chaveItem = (o: Order, idx: number): string => `${o.id}:${idx}`;
 
 function redesenharVista(): void {
@@ -554,14 +592,35 @@ function editorItem(o: Order, idx: number, showOrder: boolean): string {
   const prod = products.find((p) => p.id === v.productId);
   const tamanhos = [...new Set([...(prod?.sizes.length ? prod.sizes : [...SIZES_ADULT, ...SIZES_KIDS]), v.size].filter(Boolean))];
   const nomesPatch = [...new Set([...patches.filter((p) => p.active || v.patches.includes(p.name)).map((p) => p.name), ...v.patches])];
+  const foto = edicao!.previa || v.imageUrl;
+  const original = o.items[idx];
+  const trocouModelo = !!original && (original.productId !== v.productId || original.title !== v.title || !!edicao!.ficheiro);
   return `
     <div class="oitem editing" data-edit-key="${chaveItem(o, idx)}">
-      ${v.imageUrl ? `<img src="${esc(v.imageUrl)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
+      ${foto ? `<img src="${esc(foto)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
       <div class="grow item-edit">
         <div class="oitem-title">
           ${showOrder ? `<span class="muted">#${orderCode(o.id)} · ${esc(o.customer.name)}</span>` : ''}
           <b>${esc(v.title)}</b> <span class="tag warn">A editar</span>
+          ${trocouModelo ? `<span class="tag">Modelo trocado${original ? ` (era: ${esc(original.title)})` : ''}</span>` : ''}
+          ${v.productId ? '' : '<span class="tag">Fora do catálogo</span>'}
+          <button type="button" class="btn ghost small" data-modelo-trocar>${edicao!.trocar ? 'Fechar troca de modelo' : 'Trocar modelo'}</button>
         </div>
+        ${
+          edicao!.trocar
+            ? `<div class="modelo-edit">
+            <input type="search" data-modelo-q value="${esc(edicao!.pesquisa ?? '')}" placeholder="Procurar outro modelo no catálogo…" autocomplete="off">
+            <div class="ne-res" data-modelo-res>${resultadosModelo()}</div>
+            <div class="modelo-fora">
+              <label class="ne-upload" title="Usar uma foto (modelo que não está no catálogo)">
+                <input type="file" accept="image/*" data-modelo-foto hidden>
+                <span class="ne-upload-img">${edicao!.ficheiro ? `<img src="${esc(edicao!.previa!)}" alt="">` : 'Carregar foto'}</span>
+              </label>
+              <label class="grow">Nome do artigo<input data-f="title" value="${esc(v.title)}" autocomplete="off"></label>
+            </div>
+          </div>`
+            : ''
+        }
         <div class="edit-grid">
           <label>Tamanho<select data-f="size">${tamanhos.map((t) => `<option ${t === v.size ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
           <label>Nome<input data-f="name" value="${esc(v.name)}" maxlength="15" class="upper" autocomplete="off"></label>
@@ -589,13 +648,33 @@ app.addEventListener('click', async (e) => {
     const idx = Number(abrir.dataset.i);
     const item = o?.items[idx];
     if (!o || !item) return;
+    fecharEdicao();
     edicao = { key: chaveItem(o, idx), v: { ...item, patches: [...item.patches] } };
     redesenharVista();
     app.querySelector<HTMLInputElement>(`[data-edit-key="${edicao.key}"] [data-f="name"]`)?.focus();
     return;
   }
   if (t.closest('[data-edit-cancel]')) {
-    edicao = null;
+    fecharEdicao();
+    redesenharVista();
+    return;
+  }
+  if (edicao && t.closest('[data-modelo-trocar]')) {
+    edicao.trocar = !edicao.trocar;
+    redesenharVista();
+    app.querySelector<HTMLInputElement>(`[data-edit-key="${edicao.key}"] [data-modelo-q]`)?.focus();
+    return;
+  }
+  const modelo = t.closest<HTMLElement>('[data-modelo-pid]');
+  if (edicao && modelo) {
+    const p = products.find((x) => x.id === modelo.dataset.modeloPid);
+    if (!p) return;
+    if (edicao.previa) URL.revokeObjectURL(edicao.previa);
+    edicao.ficheiro = undefined;
+    edicao.previa = undefined;
+    edicao.v = { ...edicao.v, productId: p.id, title: p.title, imageUrl: p.images[0] ?? '' };
+    edicao.trocar = false;
+    if (p.sizes.length && !p.sizes.includes(edicao.v.size)) toast(`O tamanho ${edicao.v.size} não existe neste modelo: confirma o tamanho.`, 'err');
     redesenharVista();
     return;
   }
@@ -613,9 +692,16 @@ app.addEventListener('click', async (e) => {
       qty: Math.min(20, Math.max(1, Math.round(edicao.v.qty) || 1)),
       notes: edicao.v.notes.trim(),
     };
-    const mudou = itemMessage(v) !== itemMessage(antigo) || v.notes !== antigo.notes;
+    v.title = v.title.trim() || antigo.title;
+    const ficheiro = edicao.ficheiro;
+    const mudou =
+      itemMessage(v) !== itemMessage(antigo) ||
+      v.notes !== antigo.notes ||
+      v.productId !== antigo.productId ||
+      v.title !== antigo.title ||
+      !!ficheiro;
     if (!mudou) {
-      edicao = null;
+      fecharEdicao();
       redesenharVista();
       return;
     }
@@ -625,10 +711,11 @@ app.addEventListener('click', async (e) => {
     }
     guardar.disabled = true;
     try {
+      if (ficheiro) v.imageUrl = await uploadImage(`encomendas/${o.id}/troca-${idx + 1}-${Date.now()}.jpg`, ficheiro);
       const items = o.items.map((it, k) => (k === idx ? v : it));
       await updateDoc(doc(db, 'orders', o.id), { items, updatedAt: serverTimestamp() });
-      edicao = null;
-      toast('Artigo da encomenda corrigido.');
+      fecharEdicao();
+      toast(v.productId !== antigo.productId || ficheiro ? 'Modelo trocado e artigo guardado.' : 'Artigo da encomenda corrigido.');
       redesenharVista();
     } catch (err) {
       console.error(err);
@@ -650,7 +737,13 @@ app.addEventListener('input', (e) => {
   }
   if (f === 'number') el.value = el.value.replace(/\D/g, '').slice(0, 2);
   if (f === 'qty') edicao.v.qty = Number(el.value) || 1;
-  else if (f === 'size' || f === 'name' || f === 'number' || f === 'notes') edicao.v[f] = el.value;
+  else if (f === 'size' || f === 'name' || f === 'number' || f === 'notes' || f === 'title') edicao.v[f] = el.value;
+  if (el.matches('[data-modelo-q]')) {
+    edicao.pesquisa = el.value;
+    const res = el.closest('.modelo-edit')?.querySelector('[data-modelo-res]');
+    if (res) res.innerHTML = resultadosModelo();
+    return;
+  }
   if (el.dataset.patch !== undefined) {
     const n = el.dataset.patch;
     edicao.v.patches = el.checked ? [...edicao.v.patches.filter((x) => x !== n), n] : edicao.v.patches.filter((x) => x !== n);
@@ -660,6 +753,17 @@ app.addEventListener('input', (e) => {
 });
 app.addEventListener('change', (e) => {
   const el = e.target as HTMLElement;
+  if (edicao && el.matches('[data-modelo-foto]')) {
+    const f = (el as HTMLInputElement).files?.[0];
+    if (!f) return;
+    if (edicao.previa) URL.revokeObjectURL(edicao.previa);
+    edicao.ficheiro = f;
+    edicao.previa = URL.createObjectURL(f);
+    edicao.v = { ...edicao.v, productId: '' }; // passa a "fora do catálogo"
+    redesenharVista();
+    app.querySelector<HTMLInputElement>(`[data-edit-key="${edicao.key}"] [data-f="title"]`)?.select();
+    return;
+  }
   if (edicao && el.closest('.item-edit') && (el.matches('select[data-f]') || el.matches('[data-patch]'))) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -685,7 +789,7 @@ function itemBlock(o: Order, i: OrderItem, idx: number, showOrder = false): stri
           <button class="btn ghost small" data-copy="img" ${a}>Só imagem</button>
           <button class="btn ghost small" data-copy="txt" ${a}>Só texto</button>
           <button class="btn ghost small" data-sent="${o.id}" data-i="${idx}">${i.supplierSent ? 'Desmarcar' : 'Marcar como enviado'}</button>
-          <button class="btn ghost small" data-edit ${a} title="Corrigir tamanho, nome, número, patches ou quantidade">Editar</button>
+          <button class="btn ghost small" data-edit ${a} title="Corrigir modelo, tamanho, nome, número, patches ou quantidade">Editar</button>
         </div>
       </div>
     </div>`;
