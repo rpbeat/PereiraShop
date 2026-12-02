@@ -582,3 +582,46 @@ select.a-carregar { opacity: 0.6; cursor: progress; }
   .spinner, .btn.a-carregar::after, button.a-carregar::after { animation-duration: 2s; }
   .barra-carga::before { animation: none; left: 0; width: 100%; opacity: 0.7; }
 }
+
+/* ---------- admin: nova encomenda (pedidos por mensagem) ---------- */
+.nova-enc .toolbar .btn { margin-left: auto; }
+.ne-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; align-items: start; margin-top: 12px; }
+.ne-col { display: grid; gap: 16px; }
+.ne-bloco { display: grid; gap: 12px; padding: 16px 18px; }
+.ne-bloco h2 { margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
+.ne-bloco label { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; }
+.ne-bloco label.check { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; font-size: 0.92rem; }
+.ne-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.ne-campos .largo { grid-column: 1 / -1; }
+.ne-form .ne-campos { grid-template-columns: 1.1fr 1.4fr 0.8fr 0.7fr; }
+.ne-contas { display: grid; gap: 6px; }
+.ne-contas:empty { display: none; }
+.ne-conta { display: grid; text-align: left; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; font: inherit; }
+.ne-conta:hover { border-color: var(--campo); background: var(--folha-2, #f4f8f5); }
+.ne-ligada { background: var(--folha); border-radius: 10px; padding: 8px 12px; font-size: 0.9rem; }
+.ne-origens, .ne-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ne-origens .muted { margin-right: 4px; }
+.ne-res { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 360px; overflow: auto; padding: 2px; }
+.ne-prod { position: relative; display: grid; gap: 4px; padding: 0 0 6px; border: 2px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; overflow: hidden; text-align: left; font: inherit; font-size: 0.75rem; line-height: 1.25; }
+.ne-prod img, .ne-prod .ph { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--cal); }
+.ne-prod span { padding: 0 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ne-prod i { position: absolute; top: 6px; right: 6px; font-style: normal; font-size: 0.68rem; background: rgb(0 0 0 / .6); color: #fff; padding: 1px 6px; border-radius: 99px; }
+.ne-prod:hover { border-color: var(--campo); }
+.ne-prod.on { border-color: var(--taca); box-shadow: 0 0 0 2px rgb(201 165 75 / .35); }
+.ne-mais { grid-column: 1 / -1; margin: 4px 0 0; }
+.ne-form { display: grid; gap: 12px; padding-top: 4px; }
+.ne-sel { border-top: 1px solid var(--line); padding-top: 14px; }
+.ne-foto { display: flex; gap: 12px; align-items: center; }
+.ne-sel-img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; }
+.ne-upload { cursor: pointer; }
+.ne-upload-img { width: 88px; height: 88px; border: 2px dashed var(--line-strong, #b9c9bd); border-radius: 10px; display: grid; place-items: center; text-align: center; font-size: 0.78rem; color: var(--muted); overflow: hidden; }
+.ne-upload-img img { width: 100%; height: 100%; object-fit: cover; }
+.ne-upload:hover .ne-upload-img { border-color: var(--campo); color: var(--campo); }
+.ne-patches { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.ne-barra { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; margin-top: 16px; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 -4px 18px rgb(15 61 46 / .08); }
+.ne-barra .sp { flex: 1; }
+@media (max-width: 900px) {
+  .ne-grid { grid-template-columns: 1fr; }
+  .ne-form .ne-campos { grid-template-columns: 1fr 1fr; }
+}
+.ne-bloco .oitem > .btn { align-self: start; }

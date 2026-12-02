@@ -28,6 +28,8 @@ interface Conta {
   name: string;
   email: string;
   phone: string;
+  address: string;
+  postalCode: string;
   city: string;
   createdAt: Timestamp | null;
   aprovacao: Aprovacao | null;
@@ -79,6 +81,8 @@ async function carregar(): Promise<void> {
       name: s(x.name),
       email: s(x.email),
       phone: s(x.phone),
+      address: s(x.address),
+      postalCode: s(x.postalCode),
       city: s(x.city),
       createdAt: x.createdAt ?? null,
       aprovacao: aprov.get(d.id) ?? null,
@@ -88,12 +92,22 @@ async function carregar(): Promise<void> {
   // bloqueios de contas sem perfil (raro) também aparecem, para se poderem desbloquear
   bloq.forEach((b, uid) => {
     if (!lista.some((c) => c.uid === uid))
-      lista.push({ uid, name: b.name, email: b.email, phone: '', city: '', createdAt: null, aprovacao: aprov.get(uid) ?? null, bloqueio: { motivo: b.motivo, em: b.em, por: b.por } });
+      lista.push({ uid, name: b.name, email: b.email, phone: '', address: '', postalCode: '', city: '', createdAt: null, aprovacao: aprov.get(uid) ?? null, bloqueio: { motivo: b.motivo, em: b.em, por: b.por } });
   });
   lista.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0) || a.name.localeCompare(b.name, 'pt'));
   contas = lista;
   avisar();
 }
+
+/** Contas de clientes (para escolher o cliente numa encomenda manual). */
+export async function obterContas(): Promise<readonly Conta[]> {
+  if (!contas) {
+    aCarregar ??= carregar().finally(() => (aCarregar = null));
+    await aCarregar;
+  }
+  return contas ?? [];
+}
+export type { Conta };
 
 /** Lê as contas só para o contador do menu (no arranque do backoffice). */
 export async function contarPendentes(): Promise<void> {

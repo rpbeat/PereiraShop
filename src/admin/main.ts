@@ -25,6 +25,7 @@ import { copiarConfirmacao, partilharConfirmacao } from '../lib/confirmacao';
 import { renderImport } from './import';
 import { contarPendentes, quandoMudarPendentes, renderContas } from './contas';
 import { avisarClienteEstado } from './emails';
+import { renderNovaEncomenda } from './novaEncomenda';
 import { calculadoraHtml, carregarPrecosBase, ligarCalculadora, ligarPrecosBase, precosBaseHtml } from './calculadora';
 import { fmtEur, temPreco } from '../lib/precos';
 import { caminhoDe, caminhoTexto, interpretar } from '../lib/nomes';
@@ -229,7 +230,18 @@ function route(): void {
   window.scrollTo(0, 0);
   switch (view) {
     case 'encomendas':
-      renderOrders();
+      if (arg === 'nova')
+        renderNovaEncomenda({
+          app,
+          products: () => products,
+          patches: () => patches,
+          aposGravar: (codigo) => {
+            orderSearch = codigo;
+            orderFilter = 'todas';
+            location.hash = '#/encomendas';
+          },
+        });
+      else renderOrders();
       break;
     case 'fila':
       renderQueue();
@@ -383,7 +395,7 @@ app.addEventListener('change', async (e) => {
   await ocupado(sel, async () => {
     try {
       await updateDoc(doc(db, 'orders', sel.dataset.status!), { status: novo, updatedAt: serverTimestamp() });
-      toast(`Estado alterado para "${STATUS_LABELS[novo]}". A avisar o cliente por email…`);
+      toast(`Estado alterado para "${STATUS_LABELS[novo]}".${o?.email ? ' A avisar o cliente por email…' : ''}`);
       if (o) await avisarClienteEstado({ ...o, status: novo });
     } catch (err) {
       console.error(err);
@@ -409,7 +421,7 @@ async function toggleSent(o: Order, idx: number): Promise<void> {
   if (allSent && (o.status === 'pendente' || o.status === 'paga')) patch.status = 'encomendada';
   try {
     await updateDoc(doc(db, 'orders', o.id), patch);
-    toast(allSent && patch.status ? `Encomenda #${orderCode(o.id)} passou a "Encomendada ao fornecedor". A avisar o cliente por email…` : 'Atualizado.');
+    toast(allSent && patch.status ? `Encomenda #${orderCode(o.id)} passou a "Encomendada ao fornecedor".${o.email ? ' A avisar o cliente por email…' : ''}` : 'Atualizado.');
     if (patch.status) await avisarClienteEstado({ ...o, items, status: patch.status as OrderStatus });
   } catch (err) {
     console.error(err);
@@ -443,6 +455,7 @@ function renderOrders(): void {
       <div class="toolbar">
         <h1>Encomendas</h1>
         <input id="osearch" type="search" placeholder="Código, nome, telefone, artigo…" value="${esc(orderSearch)}">
+        <a class="btn primary" href="#/encomendas/nova">+ Nova encomenda</a>
       </div>
       <div class="chips">${filters
         .map(([k, l]) => `<button class="chip ${orderFilter === k ? 'on' : ''}" data-filter="${k}">${l} <span class="count">${count(k)}</span></button>`)
@@ -472,7 +485,7 @@ function drawOrders(): void {
     (o) =>
       matchesFilter(o) &&
       (!q ||
-        [orderCode(o.id), o.customer.name, o.customer.phone, o.email, ...o.items.map((i) => `${i.title} ${i.name} ${i.number}`)]
+        [orderCode(o.id), o.customer.name, o.customer.phone, o.email, o.origem ?? '', ...o.items.map((i) => `${i.title} ${i.name} ${i.number}`)]
           .join(' ')
           .toLowerCase()
           .includes(q)),
@@ -493,6 +506,7 @@ function orderCard(o: Order): string {
       <header class="order-head">
         <b>#${orderCode(o.id)}</b>
         <span class="muted">${fmtDate(o.createdAt)}</span>
+        ${o.origem ? `<span class="tag" title="Encomenda criada no backoffice">${esc(o.origem)}</span>` : ''}
         ${temPreco(o) ? `<span class="order-total">${fmtEur(o.total!)}</span>` : ''}
         <select data-status="${o.id}" class="status-select s-${o.status}" aria-label="Estado">
           ${STATUSES.map((s) => `<option value="${s}" ${s === o.status ? 'selected' : ''}>${STATUS_LABELS[s]}</option>`).join('')}

@@ -31,7 +31,7 @@ export function emailEstadoEncomenda(o: Order, tipo: TipoEmailEncomenda = o.stat
  */
 export async function avisarClienteEstado(o: Order): Promise<void> {
   if (!o.email) {
-    toast(`A encomenda #${orderCode(o.id)} não tem email do cliente: não foi enviado aviso.`, 'err');
+    toast(`A encomenda #${orderCode(o.id)} não tem email do cliente: avisa-o por mensagem.`);
     return;
   }
   try {

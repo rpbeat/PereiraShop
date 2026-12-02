@@ -88,6 +88,8 @@ export interface Order {
   extra: number;
   /** Total definido no backoffice; null enquanto o preço não foi definido. */
   total: number | null;
+  /** Encomenda criada no backoffice: por onde chegou (WhatsApp, Instagram…). Vazio = feita na loja. */
+  origem?: string;
 }
 
 export const SIZES_ADULT = ['S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
@@ -168,5 +170,6 @@ export function toOrder(id: string, d: DocumentData): Order {
     createdAt: d.createdAt ?? null,
     extra: typeof d.extra === 'number' ? d.extra : 0,
     total: typeof d.total === 'number' ? d.total : null,
+    origem: str(d.origem),
   };
 }

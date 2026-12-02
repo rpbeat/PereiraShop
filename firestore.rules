@@ -104,6 +104,8 @@ service cloud.firestore {
         && request.resource.data.items.size() > 0
         && request.resource.data.items.size() <= 50
         && request.resource.data.keys().hasOnly(['uid', 'email', 'customer', 'items', 'notes', 'status', 'createdAt']);
+      // encomendas criadas no backoffice (pedidos por mensagem)
+      allow create: if isAdmin();
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isAdmin();
     }
